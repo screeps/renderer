@@ -36,6 +36,7 @@ import tombstone from './objects/tombstone.metadata';
 import tower from './objects/tower.metadata';
 import invaderCore from './objects/invaderCore.metadata';
 import ruin from './objects/ruin.metadata';
+import terminalNode from './objects/terminalNode.metadata';
 
 // Add a pass-through filter for lighting
 class PassThroughFilter extends PIXI.Filter {
@@ -161,6 +162,7 @@ export default {
         tower,
         rampart,
         invaderCore,
-        ruin
+        ruin,
+        terminalNode
     },
 };
