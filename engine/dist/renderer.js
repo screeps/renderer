@@ -19483,6 +19483,7 @@ Object.assign(exports, {
     STRUCTURE_NUKER: "nuker",
     STRUCTURE_FACTORY: "factory",
     STRUCTURE_INVADER_CORE: "invaderCore",
+    STRUCTURE_TERMINAL_NODE: "terminalNode",
 
     CONSTRUCTION_COST: {
         "spawn": 15000,
@@ -19630,6 +19631,9 @@ Object.assign(exports, {
     TERMINAL_SEND_COST: 0.1,
     TERMINAL_MIN_SEND: 100,
     TERMINAL_COOLDOWN: 10,
+
+    TERMINAL_NODE_HITS: 2000000,
+    TERMINAL_NODE_REPAIR_PER_TICK: 400,
 
     CONTAINER_HITS: 250000,
     CONTAINER_CAPACITY: 2000,
@@ -54207,6 +54211,9 @@ function sprite_objectWithoutPropertiesLoose(r, e) { if (null == r) return {}; v
       scope: scope
     }, otherParams));
     world.getResource(texture).then(function (loadedResource) {
+      if (world.released || result.destroyed) {
+        return;
+      }
       var obj = object(sprite_objectSpread({
         logger: logger,
         payload: sprite_objectSpread(sprite_objectSpread({}, payload), {}, {
@@ -54217,6 +54224,8 @@ function sprite_objectWithoutPropertiesLoose(r, e) { if (null == r) return {}; v
       }, otherParams), Sprite, [loadedResource]);
       obj.zIndex = -1000;
       result.addChild(obj);
+    })["catch"](function (err) {
+      logger.error('Failed to create sprite:', err);
     });
     return result;
   }
@@ -54493,6 +54502,7 @@ function terrain_arrayWithHoles(r) { if (Array.isArray(r)) return r; }
 
 
 var WALLS_BLUR = 0.006;
+var svgTextureId = 0;
 // const SWAMPS_BLUR = 0.017;
 
 function buildSvg(path, _ref, pathOptions) {
@@ -54516,7 +54526,7 @@ function buildSvg(path, _ref, pathOptions) {
       value = _ref5[1];
     return "".concat(key, "=\"").concat(encodeURIComponent(value), "\"");
   }).join(' ');
-  var svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"".concat(width, "\" height=\"").concat(height, "\" ").concat(svgOptionsStr, " data-timestamp=\"").concat(Date.now(), "\"><path ").concat(pathOptionsStr, " d=\"").concat(path, "\" /></svg>");
+  var svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"".concat(width, "\" height=\"").concat(height, "\" ").concat(svgOptionsStr, " data-texture-id=\"").concat(++svgTextureId, "\"><path ").concat(pathOptionsStr, " d=\"").concat(path, "\" /></svg>");
   var sprite = Sprite.from("data:image/svg+xml;charset=utf8,".concat(svg));
   sprite._generatedSvgTexture = true;
   return sprite;
@@ -54528,7 +54538,8 @@ function addTilePositionAnimation(sprite, dx, dy) {
   });
 }
 /* harmony default export */ const terrain = (function (params) {
-  var _params$world = params.world,
+  var world = params.world,
+    _params$world = params.world,
     app = _params$world.app,
     stage = _params$world.stage,
     decorations = _params$world.decorations,
@@ -54745,11 +54756,14 @@ function addTilePositionAnimation(sprite, dx, dy) {
 
       // Destroy old sprite only after new texture is loaded
       actionHelper.onTextureLoaded(newSprite.texture, function () {
+        if (world.released || stage.destroyed || newSprite.destroyed) {
+          return;
+        }
         // Safety check: only update visibility if this sprite is still the current one
         if (rampartsObject.sprite === newSprite) {
           rampartsObject.sprite.visible = true;
         }
-        if (spriteToDestroy) {
+        if (spriteToDestroy && !spriteToDestroy.destroyed) {
           spriteToDestroy.destroy(spriteToDestroy._generatedSvgTexture);
         }
       });
@@ -54829,6 +54843,11 @@ function addTilePositionAnimation(sprite, dx, dy) {
       'paint-order': 'stroke'
     });
     actionHelper.onTextureLoaded(base.texture, function () {
+      if (world.released || stage.destroyed || wallObjects[1].destroyed || wallObjects[0].destroyed) {
+        // Temporary SVG sprites are not stage children and survive stage teardown.
+        base.destroy(true);
+        return;
+      }
       app.renderer.render(base, {
         renderTexture: wallObjects[0]
       });
@@ -54842,6 +54861,10 @@ function addTilePositionAnimation(sprite, dx, dy) {
     });
     var previousMaskTexture = terrainObjects.wallMask.texture !== Texture.EMPTY ? terrainObjects.wallMask.texture : null;
     actionHelper.onTextureLoaded(mask.texture, function () {
+      if (world.released || stage.destroyed || terrainObjects.wallMask.destroyed || wallObjects[1].destroyed || wallObjects[0].destroyed) {
+        mask.destroy(true);
+        return;
+      }
       if (lighting !== 'disabled') {
         var bump = new TilingSprite(Assets.get('noise1'), VIEW_BOX, VIEW_BOX);
         Object.assign(bump, {
@@ -54857,6 +54880,7 @@ function addTilePositionAnimation(sprite, dx, dy) {
         bump.destroy();
       }
       terrainObjects.wallMask.texture = mask.texture;
+      terrainObjects.wallMask._generatedSvgTexture = true;
       mask.destroy();
       var _wallObjects = wallObjects;
       var _wallObjects2 = terrain_slicedToArray(_wallObjects, 1);
@@ -54890,6 +54914,10 @@ function addTilePositionAnimation(sprite, dx, dy) {
       fill: '#000'
     });
     actionHelper.onTextureLoaded(shadow.texture, function () {
+      if (world.released || stage.destroyed || wallObjects[3].destroyed || wallObjects[2].destroyed) {
+        shadow.destroy(true);
+        return;
+      }
       shadow.filters = [new BlurFilter(size.width * WALLS_BLUR)];
       app.renderer.render(shadow, {
         renderTexture: wallObjects[2]
@@ -54920,6 +54948,9 @@ function addTilePositionAnimation(sprite, dx, dy) {
       visible: false
     });
     actionHelper.onTextureLoaded(wallObjects[4].texture, function () {
+      if (world.released || stage.destroyed || wallObjects[4].destroyed) {
+        return;
+      }
       wallObjects[4].visible = true;
       if (wallObjectsToDestroy[4]) {
         wallObjectsToDestroy[4].destroy(true);
@@ -55845,6 +55876,7 @@ function World_toPrimitive(t, r) { if ("object" != World_typeof(t) || !t) return
 var World = /*#__PURE__*/function () {
   function World(options) {
     World_classCallCheck(this, World);
+    this.released = false;
     this.gameObjects = {};
     this.decorations = [];
     this.options = options;
@@ -55950,6 +55982,12 @@ var World = /*#__PURE__*/function () {
               logger.error('Failed to load resources:', _t);
               throw _t;
             case 4:
+              if (!this.released) {
+                _context.n = 5;
+                break;
+              }
+              return _context.a(2);
+            case 5:
               this.metadata.layers.forEach(function (_ref3, index) {
                 var id = _ref3.id,
                   _ref3$isDefault = _ref3.isDefault,
@@ -55980,7 +56018,7 @@ var World = /*#__PURE__*/function () {
                   world: _this
                 });
               });
-            case 5:
+            case 6:
               return _context.a(2);
           }
         }, _callee, this, [[1, 3]]);
@@ -56073,8 +56111,29 @@ var World = /*#__PURE__*/function () {
   }, {
     key: "release",
     value: function release() {
-      Assets.reset();
+      this.released = true;
+      // Assets are shared between worlds, including ones still loading.
       this.removeAllObjects();
+      var textures = new Set();
+      this.stage.children.forEach(function (child) {
+        if (child._generatedSvgTexture || child.texture instanceof RenderTexture) {
+          textures.add(child.texture);
+        }
+      });
+      // Render targets may not yet be attached while their SVGs are loading.
+      var _ref4 = this.stage.terrainObjects || {},
+        _ref4$wallObjects = _ref4.wallObjects,
+        wallObjects = _ref4$wallObjects === void 0 ? [] : _ref4$wallObjects;
+      wallObjects.forEach(function (object) {
+        if (object instanceof RenderTexture) {
+          textures.add(object);
+        }
+      });
+      textures.forEach(function (texture) {
+        if (texture && texture.baseTexture) {
+          texture.destroy(true);
+        }
+      });
     }
   }, {
     key: "getResource",
@@ -56177,9 +56236,9 @@ var World = /*#__PURE__*/function () {
     }
   }, {
     key: "createData",
-    value: function createData(_ref4) {
-      var _ref4$layer = _ref4.layer,
-        layerId = _ref4$layer === void 0 ? this.defaultLayerId : _ref4$layer;
+    value: function createData(_ref5) {
+      var _ref5$layer = _ref5.layer,
+        layerId = _ref5$layer === void 0 ? this.defaultLayerId : _ref5$layer;
       var container = new Container_Container();
       container.parentLayer = this.layers[layerId];
       this.stage.addChild(container);
@@ -56358,7 +56417,7 @@ var GameRenderer = /*#__PURE__*/function () {
     key: "init",
     value: (function () {
       var _init = GameRenderer_asyncToGenerator(/*#__PURE__*/GameRenderer_regenerator().m(function _callee(container) {
-        var _this$options, _this$options$autoSta, autoStart, backgroundColor, _this$options$size, _this$options$size2, width, height, worldConfigs, resourceMap, _this$options$useDefa, useDefaultLogger, _this$options$logger, logger, objectFilter, app;
+        var _this$options, _this$options$autoSta, autoStart, backgroundColor, _this$options$size, _this$options$size2, width, height, worldConfigs, resourceMap, _this$options$useDefa, useDefaultLogger, _this$options$logger, logger, objectFilter, app, _t;
         return GameRenderer_regenerator().w(function (_context) {
           while (1) switch (_context.n) {
             case 0:
@@ -56397,17 +56456,34 @@ var GameRenderer = /*#__PURE__*/function () {
               }, worldConfigs));
               this.resize();
               this.released = false;
-              _context.n = 1;
+              _context.p = 1;
+              _context.n = 2;
               return this.world.init();
-            case 1:
+            case 2:
+              _context.n = 4;
+              break;
+            case 3:
+              _context.p = 3;
+              _t = _context.v;
+              if (this.app === app) {
+                this.release();
+              }
+              throw _t;
+            case 4:
+              if (!(this.released || this.app !== app)) {
+                _context.n = 5;
+                break;
+              }
+              return _context.a(2);
+            case 5:
               container.appendChild(app.view);
               if (autoStart) {
                 this.start();
               }
-            case 2:
+            case 6:
               return _context.a(2);
           }
-        }, _callee, this);
+        }, _callee, this, [[1, 3]]);
       }));
       function init(_x) {
         return _init.apply(this, arguments);
@@ -56418,11 +56494,13 @@ var GameRenderer = /*#__PURE__*/function () {
     key: "release",
     value: function release() {
       if (!this.released) {
+        this.released = true;
         clearTimeout(this.animateCheckerTimer);
         this.world.release();
-        destroyTextureCache();
-        this.app.destroy();
-        this.released = true;
+        // The caller owns the canvas; Pixi releases its GL context either way.
+        this.app.destroy(false, {
+          children: true
+        });
       }
     }
 
