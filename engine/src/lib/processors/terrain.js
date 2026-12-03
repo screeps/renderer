@@ -13,6 +13,7 @@ import actionHelper from '../utils/actionHelper';
 import { colorBrightness, hslToRgbStr, multiply } from '../utils/hsl';
 
 const WALLS_BLUR = 0.006;
+let svgTextureId = 0;
 // const SWAMPS_BLUR = 0.017;
 
 function buildSvg(path, { size: { width, height }, VIEW_BOX }, pathOptions) {
@@ -27,7 +28,7 @@ function buildSvg(path, { size: { width, height }, VIEW_BOX }, pathOptions) {
         `${key}="${encodeURIComponent(value)}"`)
         .join(' ');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" ${
-        svgOptionsStr} data-timestamp="${Date.now()}"><path ${pathOptionsStr} d="${path}" /></svg>`;
+        svgOptionsStr} data-texture-id="${++svgTextureId}"><path ${pathOptionsStr} d="${path}" /></svg>`;
 
     const sprite = Sprite.from(`data:image/svg+xml;charset=utf8,${svg}`);
     sprite._generatedSvgTexture = true;
@@ -43,6 +44,7 @@ function addTilePositionAnimation(sprite, dx, dy) {
 
 export default (params) => {
     const {
+        world,
         world: {
             app,
             stage,
@@ -222,11 +224,14 @@ export default (params) => {
             
             // Destroy old sprite only after new texture is loaded
             actionHelper.onTextureLoaded(newSprite.texture, () => {
+                if (world.released || stage.destroyed || newSprite.destroyed) {
+                    return;
+                }
                 // Safety check: only update visibility if this sprite is still the current one
                 if (rampartsObject.sprite === newSprite) {
                     rampartsObject.sprite.visible = true;
                 }
-                if (spriteToDestroy) {
+                if (spriteToDestroy && !spriteToDestroy.destroyed) {
                     spriteToDestroy.destroy(spriteToDestroy._generatedSvgTexture);
                 }
             });
@@ -304,6 +309,11 @@ export default (params) => {
                 'paint-order': 'stroke',
             });            
         actionHelper.onTextureLoaded(base.texture, () => {
+            if (world.released || stage.destroyed || wallObjects[1].destroyed || wallObjects[0].destroyed) {
+                // Temporary SVG sprites are not stage children and survive stage teardown.
+                base.destroy(true);
+                return;
+            }
             app.renderer.render(base, { renderTexture: wallObjects[0] });
             base.destroy(true);
         });
@@ -312,7 +322,12 @@ export default (params) => {
         const previousMaskTexture = terrainObjects.wallMask.texture !== Texture.EMPTY
             ? terrainObjects.wallMask.texture
             : null;
-        actionHelper.onTextureLoaded(mask.texture, () => {               
+        actionHelper.onTextureLoaded(mask.texture, () => {
+            if (world.released || stage.destroyed || terrainObjects.wallMask.destroyed ||
+                wallObjects[1].destroyed || wallObjects[0].destroyed) {
+                mask.destroy(true);
+                return;
+            }
             if (lighting !== 'disabled') {
                 const bump = new TilingSprite(Assets.get('noise1'), VIEW_BOX,
                     VIEW_BOX);
@@ -326,6 +341,7 @@ export default (params) => {
                 bump.destroy();
             }
             terrainObjects.wallMask.texture = mask.texture;
+            terrainObjects.wallMask._generatedSvgTexture = true;
             mask.destroy();
             [wallObjects[1].texture] = wallObjects;
             wallObjects[1].visible = true;
@@ -354,6 +370,10 @@ export default (params) => {
         const shadow = buildSvg(wallPath, { size, VIEW_BOX }, { fill: '#000' });
 
         actionHelper.onTextureLoaded(shadow.texture, () => {
+            if (world.released || stage.destroyed || wallObjects[3].destroyed || wallObjects[2].destroyed) {
+                shadow.destroy(true);
+                return;
+            }
             shadow.filters = [new BlurFilter(size.width * WALLS_BLUR)];
             app.renderer.render(shadow, { renderTexture: wallObjects[2] });
             shadow.destroy(true);
@@ -378,6 +398,9 @@ export default (params) => {
     { parentLayer: lightingLayer, zIndex: 2, visible: false });
 
         actionHelper.onTextureLoaded(wallObjects[4].texture, () => {
+            if (world.released || stage.destroyed || wallObjects[4].destroyed) {
+                return;
+            }
             wallObjects[4].visible = true;
             if (wallObjectsToDestroy[4]) {
                 wallObjectsToDestroy[4].destroy(true);

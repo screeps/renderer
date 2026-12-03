@@ -2,7 +2,7 @@
  * Created by vedi on 18/03/2017.
  */
 
-import { Container, Renderer, Graphics, Assets } from 'pixi.js';
+import { Container, Renderer, RenderTexture, Graphics, Assets } from 'pixi.js';
 import { Stage, Layer } from '@pixi/layers';
 
 import PROCESSORS from './processors';
@@ -24,6 +24,7 @@ import GameObject from './GameObject';
 
 export default class World {
     constructor(options) {
+        this.released = false;
         this.gameObjects = {};
         this.decorations = [];
         this.options = options;
@@ -102,6 +103,10 @@ export default class World {
         } catch (err) {
             logger.error('Failed to load resources:', err);
             throw err;
+        }
+
+        if (this.released) {
+            return;
         }
 
         this.metadata.layers.forEach(({ id, isDefault = false, afterCreate = () => {} }, index) => {
@@ -193,8 +198,27 @@ export default class World {
     }    
     
     release() {
-        Assets.reset();
+        this.released = true;
+        // Assets are shared between worlds, including ones still loading.
         this.removeAllObjects();
+        const textures = new Set();
+        this.stage.children.forEach(child => {
+            if (child._generatedSvgTexture || child.texture instanceof RenderTexture) {
+                textures.add(child.texture);
+            }
+        });
+        // Render targets may not yet be attached while their SVGs are loading.
+        const { wallObjects = [] } = this.stage.terrainObjects || {};
+        wallObjects.forEach(object => {
+            if (object instanceof RenderTexture) {
+                textures.add(object);
+            }
+        });
+        textures.forEach(texture => {
+            if (texture && texture.baseTexture) {
+                texture.destroy(true);
+            }
+        });
     }    
 
     async getResource(name, url = name) {

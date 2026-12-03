@@ -84,6 +84,9 @@ export default (params) => {
         world
             .getResource(texture)
             .then((loadedResource) => {
+                if (world.released || result.destroyed) {
+                    return;
+                }
                 const obj = object(
                     {
                         logger,
@@ -97,6 +100,9 @@ export default (params) => {
                 );
                 obj.zIndex = -1000
                 result.addChild(obj);
+            })
+            .catch((err) => {
+                logger.error('Failed to create sprite:', err);
             });
         return result;
     }

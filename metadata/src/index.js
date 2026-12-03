@@ -57,6 +57,9 @@ export default {
                     lighting = 'normal' } } }) => {                
                 async function setupExits(textureName, tileX, tileY, flipX, flipY) {
                     const texture = await PIXI.Assets.load(textureName);
+                    if (!app.stage) {
+                        return;
+                    }
                     const sprite = new PIXI.TilingSprite(texture,
                         tileX ? VIEW_BOX : CELL_SIZE,
                         tileY ? VIEW_BOX : CELL_SIZE);

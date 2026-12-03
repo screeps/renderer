@@ -124,7 +124,19 @@ export default class GameRenderer {
         this.resize();
 
         this.released = false;
-        await this.world.init();
+        try {
+            await this.world.init();
+        } catch (err) {
+            if (this.app === app) {
+                this.release();
+            }
+            throw err;
+        }
+
+        // init() can be superseded or released while resources are loading.
+        if (this.released || this.app !== app) {
+            return;
+        }
 
         container.appendChild(app.view);
 
@@ -135,11 +147,11 @@ export default class GameRenderer {
 
     release() {
         if (!this.released) {
+            this.released = true;
             clearTimeout(this.animateCheckerTimer);
             this.world.release();
-            utils.destroyTextureCache();
-            this.app.destroy();
-            this.released = true;
+            // The caller owns the canvas; Pixi releases its GL context either way.
+            this.app.destroy(false, { children: true });
         }
     }
 
